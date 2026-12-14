@@ -13,7 +13,7 @@ header h1{font-size:1.15rem;margin:0;font-weight:600;flex:1}
 nav{display:flex;gap:4px}
 nav button{background:transparent;color:#cfe3e8;border:0;padding:8px 14px;border-radius:6px;font:inherit;cursor:pointer}
 nav button.on{background:var(--acc);color:#fff}
-main{max-width:980px;margin:0 auto;padding:16px}
+main{max-width:1500px;width:100%;margin:0 auto;padding:16px}
 section{display:none}section.on{display:block}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
 h2{font-size:1.05rem;margin:0 0 12px}
@@ -30,8 +30,10 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--acc);outli
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
 .sum{background:var(--acc2);border-radius:6px;padding:10px 12px;font-size:.92rem;flex:1;min-width:220px}
 .scroll{overflow-x:auto}
-table{border-collapse:collapse;width:100%;font-size:.92rem}
-th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{vertical-align:bottom}
+td:first-child,th:first-child{white-space:nowrap}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 .kpi{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px}
@@ -49,10 +51,9 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 <h1>Registro interventi treni</h1>
 <nav>
 <button data-t="ins" class="on">Nuovo intervento</button>
-<button data-t="rep">Report mensile</button>
 <button data-t="sal">SAL</button>
 <button data-t="scad">Scadenziario</button>
-<button data-t="elenco">Registro</button>
+<button data-t="elenco">Registro e report</button>
 <button data-t="storico">Storico</button>
 <button data-t="imp">Impostazioni</button>
 </nav>
@@ -87,18 +88,6 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 </div>
 </section>
 
-<section id="rep">
-<div class="card">
-<h2>Report per mese</h2>
-<div class="kpi" id="kpi"></div>
-<div class="scroll"><table id="tabRep"></table></div>
-</div>
-<div class="card">
-<h2>Ore per persona</h2>
-<div class="row" style="margin:0 0 10px"><div><label for="meseSel">Mese</label><select id="meseSel"></select></div></div>
-<div class="scroll"><table id="tabPers"></table></div>
-</div>
-</section>
 
 <section id="sal">
 <div class="card">
@@ -170,6 +159,16 @@ tfoot td{font-weight:700;border-top:2px solid var(--ink)}
 <h2>Registro del mese</h2>
 <div class="row" style="margin:0 0 10px"><div><label for="regMese">Mese</label><select id="regMese"></select></div><div class="sum" id="regSum"></div></div>
 <div class="scroll"><table id="tabEl"></table></div>
+</div>
+<div class="card">
+<h2>Report per mese</h2>
+<div class="kpi" id="kpi"></div>
+<div class="scroll"><table id="tabRep"></table></div>
+</div>
+<div class="card">
+<h2>Ore per persona</h2>
+<div class="row" style="margin:0 0 10px"><div><label for="meseSel">Mese</label><select id="meseSel"></select></div></div>
+<div class="scroll"><table id="tabPers"></table></div>
 </div>
 </section>
 
@@ -340,11 +339,11 @@ async function sync(silent){
   SV("rt_rec",rec);
   const j=await (await fetch(cfg.url+"?action=list")).json();
   if(Array.isArray(j)){const ids=new Set([...rec.map(r=>r.id),...LS("rt_del",[])]);
-   j.forEach(x=>{if(!ids.has(x.id)){x.personale=String(x.personale).split(",").map(s=>s.trim());x.sync=true;rec.push(x)}});
+   j.forEach(x=>{if(!ids.has(x.id)){x.personale=String(x.personale).split(",").map(s=>s.trim());x.numero=fixKey(x.numero)||String(x.numero);x.sync=true;rec.push(x)}});
    SV("rt_rec",rec)}
   for(const t of LS("rt_notep",[])){const x=LS("rt_note",{})[t];if(!x)continue;const jn=await (await fetch(cfg.url+`?action=setnote&t=${encodeURIComponent(t)}&n=${encodeURIComponent(x.n)}&nd=${x.nd?1:0}&u=${x.u}`)).json();if(jn.ok)SV("rt_notep",LS("rt_notep",[]).filter(i=>i!==t))}
   const rn=await (await fetch(cfg.url+"?action=listnote")).json();
-  if(Array.isArray(rn)){const o=LS("rt_note",{});rn.forEach(r=>{if(!o[r.t]||r.u>o[r.t].u)o[r.t]={n:r.n,nd:r.nd,u:r.u}});SV("rt_note",o)}
+  if(Array.isArray(rn)){const o=LS("rt_note",{});rn.forEach(r=>{const k=fixKey(r.t);if(k&&(!o[k]||r.u>o[k].u))o[k]={n:r.n,nd:r.nd,u:r.u}});SV("rt_note",o)}
   el.textContent="Sincronizzato.";render()
  }catch(e){el.textContent="Sincronizzazione non riuscita: i dati restano salvati sul dispositivo."}}
 
@@ -489,13 +488,18 @@ function renderScad(){
  const v=all.filter(x=>(!fm||x.mod==fm)&&(!fp||x.p==fp)&&(!q||x.t.includes(q)));
  $("#tabScad").innerHTML=`<thead><tr><th>Treno</th><th>Ultima iperclorazione</th><th class="n">Giorni trascorsi</th><th>Scadenza</th><th>Alla scadenza</th><th>Priorità</th><th>Ultima decalcificazione</th><th>Note</th><th></th></tr></thead><tbody>`+
   (v.length?v.map(x=>{const s=x.g==null?null:cfg.scadGiorni-x.g;return `<tr><td><b>ETR ${x.t}</b></td><td>${x.ult?dmy(x.ult):"—"}</td><td class="n">${x.g??"—"}</td><td>${x.scad?dmy(x.scad):"—"}</td><td>${s==null?"—":s<0?"scaduto da "+(-s)+" g":"tra "+s+" g"}</td><td><span class="pr ${cls(x.p)}">${x.p}</span></td><td>${x.dec?dmy(x.dec):"—"}</td><td style="white-space:normal;min-width:160px">${esc(x.nota)}</td><td><button class="x" data-note="${x.t}">Note</button> ${x.man?`<button class="x" data-rm="${x.t}" title="Rimuovi dall'elenco">Rimuovi</button>`:""}</td></tr>`}).join(""):`<tr><td colspan="9">Nessun treno corrisponde ai filtri.</td></tr>`)+"</tbody>"}
+const fixKey=t=>{t=String(t).trim().replace(/^ETR\s*/,"");if(/^\d+\.\d+$/.test(t))return t;const ms=Date.parse(t);if(isNaN(ms))return null;
+ const off=(t.match(/GMT([+-]\d{4})/)||[])[1]||"+0100",m=Math.round((ms-Date.parse("Sat Dec 30 1899 00:00:00 GMT"+off))/60000);return Math.floor(m/60)+"."+String(m%60).padStart(2,"0")};
+(function(){const o=LS("rt_note",{}),n={};let ch=false;Object.entries(o).forEach(([k,v])=>{const f=fixKey(k);if(f!==k)ch=true;if(f&&(!n[f]||v.u>n[f].u))n[f]=v});if(ch)SV("rt_note",n);
+ SV("rt_notep",[...new Set(LS("rt_notep",[]).map(fixKey).filter(Boolean))]);
+ SV("rt_flotta",[...new Set(LS("rt_flotta",[]).map(fixKey).filter(Boolean))])})();
 let noteCur=null;
 function salvaNota(t,n,nd){const o=LS("rt_note",{});o[t]={n,nd,u:Date.now()};SV("rt_note",o);SV("rt_notep",[...new Set([...LS("rt_notep",[]),t])]);if(cfg.url)sync(true)}
 $("#noteClose").onclick=()=>{$("#noteCard").style.display="none"};
 $("#noteSave").onclick=()=>{salvaNota(noteCur,$("#noteTxt").value.trim(),$("#noteND").checked);$("#noteCard").style.display="none";renderScad()};
 $("#noteDel").onclick=()=>{salvaNota(noteCur,"",false);$("#noteCard").style.display="none";renderScad()};
 $("#tabScad").addEventListener("click",e=>{const nt=e.target.dataset?.note;if(nt){noteCur=nt;const x=LS("rt_note",{})[nt]||{};$("#noteTit").textContent="Note su ETR "+nt;$("#noteTxt").value=x.n||"";$("#noteND").checked=!!x.nd;$("#noteCard").style.display="block";$("#noteCard").scrollIntoView({behavior:"smooth"});return}
- const t=e.target.dataset?.rm;if(t&&confirm(`Rimuovere ETR ${t} dall'elenco?`)){SV("rt_flotta",LS("rt_flotta",[]).filter(i=>i!==t));renderScad()}});
+ const t=e.target.dataset?.rm;if(t&&confirm(`Rimuovere ETR ${t} dall'elenco?`)){SV("rt_flotta",LS("rt_flotta",[]).filter(i=>i!==t));if((LS("rt_note",{})[t]||{}).n||(LS("rt_note",{})[t]||{}).nd)salvaNota(t,"",false);renderScad()}});
 ["scMod","scPrio"].forEach(id=>$("#"+id).onchange=renderScad);$("#scCerca").oninput=renderScad;
 $("#scAdd").onclick=()=>{const n=$("#scNewNum").value.replace(/\D/g,"");if(!n)return;const t=numTreno({modello:$("#scNewMod").value,numero:n}),f=LS("rt_flotta",[]);
  if(!f.includes(t)){f.push(t);SV("rt_flotta",f)}$("#scNewNum").value="";renderScad()};
